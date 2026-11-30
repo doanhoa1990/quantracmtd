@@ -107,7 +107,7 @@
           <span class="text-[11px] text-slate-500 mt-1 block">Tính trên cả 3 trạm</span>
         </div>
 
-        <!-- Thẻ 1B: Tổng lưu lượng xả thải của từng tháp (Chỉ hiện khi đang chọn tab Lưu lượng) -->
+        <!-- Thẻ 1B: Tổng lưu lượng xả thải của từng tháp + So sánh hôm qua (Chỉ hiện khi đang chọn tab Lưu lượng) -->
         <div id="kpiFlowTotalCard" class="hidden bg-slate-900/90 p-4 rounded-xl border border-slate-700">
           <div class="flex justify-between items-center">
             <span id="kpiFlowTotalTitle" class="text-xs text-slate-400">Tổng lưu lượng xả thải hôm nay (m³)</span>
@@ -115,18 +115,21 @@
           <div class="grid grid-cols-3 gap-2 mt-2 text-center">
             <div class="bg-slate-800/80 rounded-lg py-1.5 px-1">
               <span class="block text-[10px] text-emerald-400 font-semibold">CT1&2</span>
-              <span id="kpiFlowCT12" class="text-base font-bold text-emerald-300">--</span>
+              <span id="kpiFlowCT12" class="text-base font-bold text-emerald-300 block leading-tight">--</span>
+              <span id="kpiFlowDiffCT12" class="block text-[9px] text-slate-500 mt-0.5">--</span>
             </div>
             <div class="bg-slate-800/80 rounded-lg py-1.5 px-1">
               <span class="block text-[10px] text-sky-400 font-semibold">CT3</span>
-              <span id="kpiFlowCT3" class="text-base font-bold text-sky-300">--</span>
+              <span id="kpiFlowCT3" class="text-base font-bold text-sky-300 block leading-tight">--</span>
+              <span id="kpiFlowDiffCT3" class="block text-[9px] text-slate-500 mt-0.5">--</span>
             </div>
             <div class="bg-slate-800/80 rounded-lg py-1.5 px-1">
               <span class="block text-[10px] text-amber-400 font-semibold">CT4</span>
-              <span id="kpiFlowCT4" class="text-base font-bold text-amber-300">--</span>
+              <span id="kpiFlowCT4" class="text-base font-bold text-amber-300 block leading-tight">--</span>
+              <span id="kpiFlowDiffCT4" class="block text-[9px] text-slate-500 mt-0.5">--</span>
             </div>
           </div>
-          <span id="kpiFlowSub" class="text-[11px] text-slate-500 mt-1.5 block truncate">Tính tổng lũy kế trong ngày (m³)</span>
+          <span id="kpiFlowSub" class="text-[11px] text-slate-400 mt-1.5 block truncate">Tính tổng lũy kế trong ngày (m³)</span>
         </div>
 
         <!-- Thẻ 2: Giá trị hiện tại / cuối ngày từng trạm theo tab đang chọn -->
@@ -298,6 +301,8 @@
   <script>
     let currentConfig = {};
     let latestDashboard = null;
+    let prevDayDashboard = null;
+    let prevDayLoadedForDate = "";
     let latestStations = [];
     let dashboardStations = [];
     let selectedParam = 'TSS';
@@ -324,6 +329,13 @@
       const now = new Date();
       now.setDate(now.getDate() + offsetDays);
       return now.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+    }
+
+    function getPrevDateISO(baseDateISO) {
+      const [y, m, d] = baseDateISO.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      dt.setUTCDate(dt.getUTCDate() - 1);
+      return dt.toISOString().slice(0, 10);
     }
 
     let selectedDateISO = getVNDateISO(0);
@@ -360,8 +372,24 @@
       }
     }
 
+    // Tải ngầm dữ liệu của ngày liền trước để so sánh tổng lưu lượng
+    async function fetchPreviousDayForComparison(targetDateISO) {
+      if (prevDayLoadedForDate === targetDateISO) return;
+      const prevISO = getPrevDateISO(targetDateISO);
+      try {
+        const res = await fetch(`/api/data?date=${encodeURIComponent(prevISO)}`);
+        const prevData = await res.json();
+        prevDayDashboard = (prevData && prevData.has_data !== false && prevData.dashboard) ? prevData.dashboard : null;
+        prevDayLoadedForDate = targetDateISO;
+        if (selectedParam === 'Flow') renderDashboard();
+      } catch (e) {
+        prevDayDashboard = null;
+      }
+    }
+
     async function selectQuickDate(offsetDays) {
       selectedDateISO = getVNDateISO(offsetDays);
+      prevDayLoadedForDate = "";
       updateDateButtonsUI();
       await loadDashboardForSelectedDate();
     }
@@ -369,6 +397,7 @@
     async function onDatePickerChange(dateVal) {
       if (!dateVal) return;
       selectedDateISO = dateVal;
+      prevDayLoadedForDate = "";
       updateDateButtonsUI();
       await loadDashboardForSelectedDate();
     }
@@ -396,6 +425,7 @@
         dashboardStations = (histData.stations && histData.stations.length) ? histData.stations : latestStations;
         latestDashboard = histData.dashboard;
         renderDashboard();
+        fetchPreviousDayForComparison(selectedDateISO);
       } catch (e) {
         console.error('Lỗi tải dữ liệu lịch sử:', e);
       }
@@ -578,11 +608,11 @@
       box.classList.toggle('hidden');
     }
 
-    // Tính tổng lưu lượng xả thải (m³) riêng cho từng tháp từ danh sách điểm đo trong ngày
-    function calcStationTotalFlowM3(targetKey) {
-      if (!targetKey || !latestDashboard || !Array.isArray(latestDashboard.points)) return '--';
+    // Tính tổng lưu lượng xả thải (m³) riêng cho từng tháp từ danh sách điểm đo trong một dashboard
+    function calcStationTotalFlowFromDash(dashObj, targetKey) {
+      if (!targetKey || !dashObj || !Array.isArray(dashObj.points)) return null;
       const defaultStepHours = (parseFloat(currentConfig.interval_minutes) || 5) / 60;
-      const stationPts = latestDashboard.points
+      const stationPts = dashObj.points
         .filter(p => p.station_key === targetKey && p.values && p.values.Flow !== undefined && p.values.Flow !== null && !isNaN(Number(p.values.Flow)))
         .map(p => {
           let mins = null;
@@ -593,9 +623,8 @@
           return { mins, flow: Number(p.values.Flow) };
         });
 
-      if (!stationPts.length) return '--';
+      if (!stationPts.length) return null;
 
-      // Loại bỏ bản ghi trùng mốc phút (nếu có) để tránh cộng trùng
       const uniquePts = [];
       for (const pt of stationPts) {
         if (uniquePts.length === 0 || pt.mins === null || uniquePts[uniquePts.length - 1].mins !== pt.mins) {
@@ -616,7 +645,21 @@
         }
         totalM3 += uniquePts[i].flow * dtHours;
       }
-      return totalM3.toFixed(1);
+      return totalM3;
+    }
+
+    function formatTowerDiff(curVal, prevVal) {
+      if (curVal === null || prevVal === null || isNaN(curVal) || isNaN(prevVal)) {
+        return { text: '--', cls: 'block text-[9px] text-slate-500 mt-0.5' };
+      }
+      const diff = curVal - prevVal;
+      if (Math.abs(diff) < 0.05) {
+        return { text: '0.0 m³', cls: 'block text-[9px] text-slate-400 mt-0.5' };
+      }
+      if (diff > 0) {
+        return { text: `+${diff.toFixed(1)}`, cls: 'block text-[9px] font-semibold text-amber-400 mt-0.5' };
+      }
+      return { text: `${diff.toFixed(1)}`, cls: 'block text-[9px] font-semibold text-emerald-400 mt-0.5' };
     }
 
     function renderDashboard() {
@@ -650,18 +693,61 @@
           ? 'Tổng lưu lượng xả thải hôm nay (m³)'
           : 'Tổng lưu lượng xả thải trong ngày (m³)';
 
-        const f12 = calcStationTotalFlowM3(refStations[0]?.key);
-        const f3  = calcStationTotalFlowM3(refStations[1]?.key);
-        const f4  = calcStationTotalFlowM3(refStations[2]?.key);
+        const k12 = refStations[0]?.key;
+        const k3  = refStations[1]?.key;
+        const k4  = refStations[2]?.key;
 
-        document.getElementById('kpiFlowCT12').innerText = f12;
-        document.getElementById('kpiFlowCT3').innerText  = f3;
-        document.getElementById('kpiFlowCT4').innerText  = f4;
+        const f12 = calcStationTotalFlowFromDash(latestDashboard, k12);
+        const f3  = calcStationTotalFlowFromDash(latestDashboard, k3);
+        const f4  = calcStationTotalFlowFromDash(latestDashboard, k4);
 
-        const sum3 = [f12, f3, f4].map(v => parseFloat(v)).filter(v => !isNaN(v)).reduce((a, b) => a + b, 0);
-        document.getElementById('kpiFlowSub').innerText = sum3 > 0
-          ? `Tổng cộng 3 tháp: ${sum3.toFixed(1)} m³`
-          : 'Tính tổng lũy kế trong ngày (m³)';
+        const p12 = calcStationTotalFlowFromDash(prevDayDashboard, k12);
+        const p3  = calcStationTotalFlowFromDash(prevDayDashboard, k3);
+        const p4  = calcStationTotalFlowFromDash(prevDayDashboard, k4);
+
+        document.getElementById('kpiFlowCT12').innerText = f12 !== null ? f12.toFixed(1) : '--';
+        document.getElementById('kpiFlowCT3').innerText  = f3  !== null ? f3.toFixed(1)  : '--';
+        document.getElementById('kpiFlowCT4').innerText  = f4  !== null ? f4.toFixed(1)  : '--';
+
+        const d12 = formatTowerDiff(f12, p12);
+        const d3  = formatTowerDiff(f3, p3);
+        const d4  = formatTowerDiff(f4, p4);
+
+        const elD12 = document.getElementById('kpiFlowDiffCT12');
+        const elD3  = document.getElementById('kpiFlowDiffCT3');
+        const elD4  = document.getElementById('kpiFlowDiffCT4');
+        elD12.innerText = d12.text; elD12.className = d12.cls;
+        elD3.innerText  = d3.text;  elD3.className  = d3.cls;
+        elD4.innerText  = d4.text;  elD4.className  = d4.cls;
+
+        const validCur  = [f12, f3, f4].filter(v => v !== null && !isNaN(v));
+        const validPrev = [p12, p3, p4].filter(v => v !== null && !isNaN(v));
+        const sumCur  = validCur.reduce((a, b) => a + b, 0);
+        const sumPrev = validPrev.reduce((a, b) => a + b, 0);
+
+        const subEl = document.getElementById('kpiFlowSub');
+        const compareLabel = onToday ? 'hôm qua' : 'ngày trước';
+
+        if (validCur.length === 0) {
+          subEl.className = 'text-[11px] text-slate-500 mt-1.5 block truncate';
+          subEl.innerText = 'Chưa có dữ liệu lưu lượng trong ngày';
+        } else if (validPrev.length > 0 && sumPrev > 0) {
+          const diffTotal = sumCur - sumPrev;
+          const pct = ((diffTotal / sumPrev) * 100).toFixed(1);
+          if (Math.abs(diffTotal) < 0.05) {
+            subEl.className = 'text-[11px] text-slate-300 mt-1.5 block truncate';
+            subEl.innerText = `Tổng: ${sumCur.toFixed(1)} m³ (Bằng ${compareLabel})`;
+          } else if (diffTotal > 0) {
+            subEl.className = 'text-[11px] font-medium text-amber-300 mt-1.5 block truncate';
+            subEl.innerText = `Tổng: ${sumCur.toFixed(1)} m³ (▲ +${diffTotal.toFixed(1)} m³ / +${pct}% so với ${compareLabel})`;
+          } else {
+            subEl.className = 'text-[11px] font-medium text-emerald-300 mt-1.5 block truncate';
+            subEl.innerText = `Tổng: ${sumCur.toFixed(1)} m³ (▼ ${diffTotal.toFixed(1)} m³ / ${pct}% so với ${compareLabel})`;
+          }
+        } else {
+          subEl.className = 'text-[11px] text-slate-400 mt-1.5 block truncate';
+          subEl.innerText = `Tổng 3 tháp: ${sumCur.toFixed(1)} m³ (Chưa có dữ liệu ${compareLabel})`;
+        }
       } else {
         // Tab pH và Nhiệt độ: Chỉ hiển thị 3 ô giãn đều
         kpiGrid.className = 'grid grid-cols-1 md:grid-cols-3 gap-4 mb-6';
@@ -880,13 +966,13 @@
 
       latestStations = sortedStations;
 
-      // Chỉ cập nhật biểu đồ Dashboard nếu người dùng đang ở tab "Hôm nay"
       if (isViewingToday()) {
         const noticeEl = document.getElementById('noHistoryNotice');
         if (noticeEl) noticeEl.classList.add('hidden');
         dashboardStations = sortedStations;
         latestDashboard = data.dashboard;
         renderDashboard();
+        fetchPreviousDayForComparison(selectedDateISO);
       }
     }
 
