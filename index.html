@@ -3,13 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="apple-mobile-web-app-title" content="Quan Trắc MTD" />
   <title>Quan Trắc Trực Tuyến - Masteri Thảo Điền</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Thư viện SheetJS xuất file Excel (.xlsx) chuẩn chia cột theo ngày đang chọn -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body class="bg-slate-900 text-slate-100 min-h-screen font-sans">
   <!-- Từ khóa ẩn giữ nguyên để UptimeRobot nhận diện không bị gián đoạn -->
   <span class="hidden">GIAM SAT</span>
+
+  <!-- Thông báo nổi gọn nhẹ thay thế alert() -->
+  <div id="toastBox" class="fixed bottom-4 right-4 z-50 hidden">
+    <div class="bg-slate-800 border border-emerald-500/60 text-slate-100 px-4 py-2.5 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2">
+      <span id="toastIcon">✅</span>
+      <span id="toastText">Thông báo hệ thống</span>
+    </div>
+  </div>
 
   <div class="max-w-6xl mx-auto p-4 md:p-6">
     <!-- Banner Báo Động Còi TSS -->
@@ -68,7 +79,7 @@
           <p class="text-xs text-slate-400 mt-0.5">Tổng hợp dữ liệu 24 giờ trong ngày <span id="dashDate" class="font-semibold text-slate-200">--/--/----</span></p>
         </div>
 
-        <!-- Bộ chọn ngày + Bộ chọn thông số -->
+        <!-- Bộ chọn ngày + Nút Xuất Excel + Bộ chọn thông số (TSS -> Lưu lượng -> pH -> Nhiệt độ) -->
         <div class="flex flex-wrap items-center gap-2">
           <div class="flex items-center gap-1.5 bg-slate-900/90 p-1 rounded-lg border border-slate-700">
             <button id="btnYesterday" type="button" onclick="selectQuickDate(-1)" class="px-2.5 py-1 rounded text-xs font-semibold text-slate-300 hover:bg-slate-700 transition">
@@ -80,10 +91,15 @@
             <input type="date" id="historyDatePicker" onchange="onDatePickerChange(this.value)" class="bg-slate-800 text-slate-200 text-xs rounded px-2 py-1 border border-slate-600 outline-none focus:border-sky-400" />
           </div>
 
+          <button type="button" onclick="exportExcelXLSX()" class="bg-emerald-700/90 hover:bg-emerald-600 text-emerald-100 border border-emerald-500/50 px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
+            <span>📊</span>
+            <span>Xuất Excel (.xlsx)</span>
+          </button>
+
           <div class="flex flex-wrap gap-1.5" id="paramSelector">
             <button onclick="selectChartParam('TSS')" data-param="TSS" class="param-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white">TSS</button>
-            <button onclick="selectChartParam('pH')" data-param="pH" class="param-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-300 hover:bg-slate-600">pH</button>
             <button onclick="selectChartParam('Flow')" data-param="Flow" class="param-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-300 hover:bg-slate-600">Lưu lượng</button>
+            <button onclick="selectChartParam('pH')" data-param="pH" class="param-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-300 hover:bg-slate-600">pH</button>
             <button onclick="selectChartParam('Temp')" data-param="Temp" class="param-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-300 hover:bg-slate-600">Nhiệt độ</button>
           </div>
         </div>
@@ -95,16 +111,41 @@
         <button onclick="selectQuickDate(0)" class="bg-amber-500 text-slate-950 font-bold px-3 py-1 rounded-lg ml-3 shrink-0">Quay về Hôm nay</button>
       </div>
 
-      <!-- 4 Thẻ Counter KPI Đồng Nhất Cho Mỗi Tab -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <!-- Thẻ 1: Số lần vượt ngưỡng -->
-        <div class="bg-slate-900/90 p-4 rounded-xl border border-slate-700">
+      <!-- Khung thẻ Counter KPI Động Theo Từng Tab (4 ô cho TSS/Lưu lượng, 3 ô cho pH/Nhiệt độ) -->
+      <div id="kpiCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <!-- Thẻ 1A: Số lần vượt ngưỡng (Chỉ hiện khi đang chọn tab TSS) -->
+        <div id="kpiExceedCard" class="bg-slate-900/90 p-4 rounded-xl border border-slate-700">
           <span id="kpiExceedTitle" class="text-xs text-slate-400 block">Số lần vượt ngưỡng hôm nay</span>
           <div class="flex items-baseline justify-between mt-1">
             <span id="kpiExceedCount" class="text-2xl font-bold text-red-400">0</span>
             <button onclick="toggleExceedTable()" class="text-xs text-sky-400 hover:underline">Xem chi tiết</button>
           </div>
           <span class="text-[11px] text-slate-500 mt-1 block">Tính trên cả 3 trạm</span>
+        </div>
+
+        <!-- Thẻ 1B: Tổng lưu lượng xả thải của từng tháp + So sánh hôm qua (Chỉ hiện khi đang chọn tab Lưu lượng) -->
+        <div id="kpiFlowTotalCard" class="hidden bg-slate-900/90 p-4 rounded-xl border border-slate-700">
+          <div class="flex justify-between items-center">
+            <span id="kpiFlowTotalTitle" class="text-xs text-slate-400">Tổng lưu lượng xả thải hôm nay (m³)</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2 mt-2 text-center">
+            <div class="bg-slate-800/80 rounded-lg py-1.5 px-1">
+              <span class="block text-[10px] text-emerald-400 font-semibold">CT1&2</span>
+              <span id="kpiFlowCT12" class="text-base font-bold text-emerald-300 block leading-tight">--</span>
+              <span id="kpiFlowDiffCT12" class="block text-[9px] text-slate-500 mt-0.5">--</span>
+            </div>
+            <div class="bg-slate-800/80 rounded-lg py-1.5 px-1">
+              <span class="block text-[10px] text-sky-400 font-semibold">CT3</span>
+              <span id="kpiFlowCT3" class="text-base font-bold text-sky-300 block leading-tight">--</span>
+              <span id="kpiFlowDiffCT3" class="block text-[9px] text-slate-500 mt-0.5">--</span>
+            </div>
+            <div class="bg-slate-800/80 rounded-lg py-1.5 px-1">
+              <span class="block text-[10px] text-amber-400 font-semibold">CT4</span>
+              <span id="kpiFlowCT4" class="text-base font-bold text-amber-300 block leading-tight">--</span>
+              <span id="kpiFlowDiffCT4" class="block text-[9px] text-slate-500 mt-0.5">--</span>
+            </div>
+          </div>
+          <span id="kpiFlowSub" class="text-[10px] leading-snug text-slate-400 mt-1.5 block">Tính tổng lũy kế trong ngày (m³)</span>
         </div>
 
         <!-- Thẻ 2: Giá trị hiện tại / cuối ngày từng trạm theo tab đang chọn -->
@@ -127,7 +168,7 @@
               <span id="kpiCurCT4" class="text-base font-bold text-emerald-300">--</span>
             </div>
           </div>
-          <span id="kpiCurSub" class="text-[11px] text-slate-500 mt-1.5 block truncate">Số liệu mới nhất từng trạm</span>
+          <span id="kpiCurSub" class="text-[11px] text-slate-500 mt-1.5 block truncate">Số liệu đo mới nhất từng trạm</span>
         </div>
 
         <!-- Thẻ 3: Trung bình ngày từng trạm theo tab đang chọn -->
@@ -160,7 +201,7 @@
             <span id="kpiMaxVal" class="text-2xl font-bold text-sky-300">--</span>
             <span id="kpiMaxUnit" class="text-xs text-slate-400 ml-1">mg/L</span>
           </div>
-          <span id="kpiLimitVal" class="text-[11px] text-slate-500 mt-1 block">Ngưỡng cài đặt: --</span>
+          <span id="kpiLimitVal" class="text-[11px] text-slate-500 mt-1 block">Ngưỡng: --</span>
         </div>
       </div>
 
@@ -276,6 +317,8 @@
   <script>
     let currentConfig = {};
     let latestDashboard = null;
+    let prevDayDashboard = null;
+    let prevDayLoadedForDate = "";
     let latestStations = [];
     let dashboardStations = [];
     let selectedParam = 'TSS';
@@ -283,11 +326,202 @@
     const NTFY_TOKEN = "tk_gej47si15da23mvx3h690ro3jkn0q";
     const sentAlertsClient = new Set();
 
+    const PARAM_DISPLAY_NAMES = {
+      TSS: 'TSS',
+      pH: 'pH',
+      Flow: 'Lưu lượng',
+      Temp: 'Nhiệt độ'
+    };
+
+    const PARAM_DEFAULT_UNITS = {
+      TSS: 'mg/L',
+      pH: '',
+      Flow: 'm³/h',
+      Temp: '°C'
+    };
+
+    // Tự nhận diện môi trường Preview (blob:) so với server thật trên VPS
+    const IS_BLOB_PREVIEW = window.location.protocol === 'blob:' || !window.location.origin || window.location.origin === 'null';
+
+    async function safeApiFetch(path, options = {}) {
+      if (IS_BLOB_PREVIEW) {
+        return getMockApiResponse(path, options);
+      }
+      return await fetch(path, options);
+    }
+
+    function getMockApiResponse(path) {
+      const todayStr = getVNDateISO(0).split('-').reverse().join('/');
+      const yesterdayStr = getVNDateISO(-1).split('-').reverse().join('/');
+      const isPrev = path.includes(getVNDateISO(-1));
+      const dateDisplay = isPrev ? yesterdayStr : todayStr;
+
+      const mockStations = [
+        {
+          key: 'ST_CT12',
+          name: 'Trạm Quan Trắc Tháp CT1&2',
+          record_time: `19:45:00 ${todayStr}`,
+          metrics: [
+            { param: 'TSS', value: 23.4, min: 0, max: 50, unit: 'mg/L', is_over: false },
+            { param: 'Flow', value: 24.8, min: 0, max: 80, unit: 'm³/h', is_over: false },
+            { param: 'pH', value: 7.24, min: 5.0, max: 9.0, unit: '', is_over: false },
+            { param: 'Temp', value: 29.2, min: 0, max: 40, unit: '°C', is_over: false }
+          ]
+        },
+        {
+          key: 'ST_CT3',
+          name: 'Trạm Quan Trắc Tháp CT3',
+          record_time: `19:44:00 ${todayStr}`,
+          metrics: [
+            { param: 'TSS', value: 28.9, min: 0, max: 50, unit: 'mg/L', is_over: false },
+            { param: 'Flow', value: 21.5, min: 0, max: 80, unit: 'm³/h', is_over: false },
+            { param: 'pH', value: 7.38, min: 5.0, max: 9.0, unit: '', is_over: false },
+            { param: 'Temp', value: 29.8, min: 0, max: 40, unit: '°C', is_over: false }
+          ]
+        },
+        {
+          key: 'ST_CT4',
+          name: 'Trạm Quan Trắc Tháp CT4',
+          record_time: `19:28:00 ${todayStr}`,
+          metrics: [
+            { param: 'TSS', value: 26.1, min: 0, max: 50, unit: 'mg/L', is_over: false },
+            { param: 'Flow', value: 23.1, min: 0, max: 80, unit: 'm³/h', is_over: false },
+            { param: 'pH', value: 7.19, min: 5.0, max: 9.0, unit: '', is_over: false },
+            { param: 'Temp', value: 29.5, min: 0, max: 40, unit: '°C', is_over: false }
+          ]
+        }
+      ];
+
+      const hours = ['06:00','07:00','08:00','09:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'];
+      const points = [];
+      hours.forEach((t, idx) => {
+        const mult = isPrev ? 1.12 : 1.0;
+        points.push({ time: t, station_key: 'ST_CT12', values: { TSS: +(21 + idx * 0.3).toFixed(1), Flow: +(22.5 * mult + (idx % 4) * 2.1).toFixed(1), pH: 7.21, Temp: 29.1 } });
+        points.push({ time: t, station_key: 'ST_CT3',  values: { TSS: +(25 + idx * 0.4).toFixed(1), Flow: +(24.0 * mult + (idx % 3) * 2.4).toFixed(1), pH: 7.34, Temp: 29.6 } });
+        points.push({ time: t, station_key: 'ST_CT4',  values: { TSS: +(23 + idx * 0.2).toFixed(1), Flow: +(13.2 * mult + (idx % 5) * 1.5).toFixed(1), pH: 7.17, Temp: 29.3 } });
+      });
+
+      let body = { ok: true };
+      if (path.startsWith('/api/config')) {
+        body = {
+          ntfy_topic: 'MTDQT',
+          interval_minutes: 5,
+          stations: mockStations.map(s => ({ name: s.name, key: s.key })),
+          thresholds: {
+            TSS: { min: 0, max: 50, unit: 'mg/L' },
+            Flow: { min: 0, max: 80, unit: 'm³/h' },
+            pH: { min: 5.0, max: 9.0, unit: '' },
+            Temp: { min: 0, max: 40, unit: '°C' }
+          }
+        };
+      } else if (path.startsWith('/api/data')) {
+        body = {
+          has_data: true,
+          last_updated: `19:45:00 ${todayStr}`,
+          status: 'Trực tuyến (Preview Mode)',
+          raw_sample: '{\n  "preview_mode": true,\n  "note": "Đang chạy xem trước. Khi nạp lên VPS 103.82.38.161 sẽ kết nối API thật."\n}',
+          stations: mockStations,
+          dashboard: {
+            date: dateDisplay,
+            exceed_count: 0,
+            exceed_logs: [],
+            stats: {
+              TSS:  { unit: 'mg/L', min: 21.0, max: 30.2, limit_min: 0, limit_max: 50 },
+              Flow: { unit: 'm³/h', min: 13.2, max: 32.1, limit_min: null, limit_max: null },
+              pH:   { unit: '',     min: 7.15, max: 7.42, limit_min: 5.0, limit_max: 9.0 },
+              Temp: { unit: '°C',   min: 28.8, max: 30.1, limit_min: 0, limit_max: 40 }
+            },
+            points
+          }
+        };
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => body
+      });
+    }
+
+    function showToast(msg, icon = '✅') {
+      const box = document.getElementById('toastBox');
+      const txt = document.getElementById('toastText');
+      const ico = document.getElementById('toastIcon');
+      if (!box || !txt || !ico) return;
+      txt.innerText = msg;
+      ico.innerText = icon;
+      box.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+
+    // --- ĐÁNH GIÁ TRẠNG THÁI TÍN HIỆU DATALOGGER TỪNG TRẠM ---
+    function parseVNRecordTimestamp(recordTimeStr) {
+      if (!recordTimeStr || typeof recordTimeStr !== 'string') return null;
+      const m1 = recordTimeStr.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (m1) {
+        const [, hh, mm, ss = '0', dd, mo, yyyy] = m1;
+        return new Date(`${yyyy}-${mo.padStart(2, '0')}-${dd.padStart(2, '0')}T${hh.padStart(2, '0')}:${mm.padStart(2, '0')}:${ss.padStart(2, '0')}+07:00`).getTime();
+      }
+      const m2 = recordTimeStr.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+      if (m2) {
+        const [, dd, mo, yyyy, hh, mm, ss = '0'] = m2;
+        return new Date(`${yyyy}-${mo.padStart(2, '0')}-${dd.padStart(2, '0')}T${hh.padStart(2, '0')}:${mm.padStart(2, '0')}:${ss.padStart(2, '0')}+07:00`).getTime();
+      }
+      return null;
+    }
+
+    function getStationSignalBadge(recordTimeStr) {
+      const ts = parseVNRecordTimestamp(recordTimeStr);
+      if (!ts || isNaN(ts)) {
+        return {
+          isStale: false,
+          html: `<span class="inline-flex items-center gap-1.5 text-[11px] text-emerald-400/90 mt-1">
+                   <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                   <span>Trực tuyến</span>
+                 </span>`
+        };
+      }
+      const diffMins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+      if (diffMins >= 30) {
+        return {
+          isStale: true,
+          html: `<span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-red-300 mt-1">
+                   <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+                   <span>Mất tín hiệu (${diffMins}p)</span>
+                 </span>`
+        };
+      }
+      if (diffMins >= 15) {
+        return {
+          isStale: true,
+          html: `<span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300 mt-1">
+                   <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+                   <span>Chậm ${diffMins} phút</span>
+                 </span>`
+        };
+      }
+      const label = diffMins === 0 ? 'Vừa cập nhật' : `${diffMins} phút trước`;
+      return {
+        isStale: false,
+        html: `<span class="inline-flex items-center gap-1.5 text-[11px] text-emerald-400/90 mt-1">
+                 <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                 <span>${label}</span>
+               </span>`
+      };
+    }
+
     // --- QUẢN LÝ CHỌN NGÀY LỊCH SỬ ---
     function getVNDateISO(offsetDays = 0) {
       const now = new Date();
       now.setDate(now.getDate() + offsetDays);
       return now.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+    }
+
+    function getPrevDateISO(baseDateISO) {
+      const [y, m, d] = baseDateISO.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      dt.setUTCDate(dt.getUTCDate() - 1);
+      return dt.toISOString().slice(0, 10);
     }
 
     let selectedDateISO = getVNDateISO(0);
@@ -324,8 +558,24 @@
       }
     }
 
+    // Tải ngầm dữ liệu của ngày liền trước để so sánh tổng lưu lượng
+    async function fetchPreviousDayForComparison(targetDateISO) {
+      if (prevDayLoadedForDate === targetDateISO) return;
+      const prevISO = getPrevDateISO(targetDateISO);
+      try {
+        const res = await safeApiFetch(`/api/data?date=${encodeURIComponent(prevISO)}`);
+        const prevData = await res.json();
+        prevDayDashboard = (prevData && prevData.has_data !== false && prevData.dashboard) ? prevData.dashboard : null;
+        prevDayLoadedForDate = targetDateISO;
+        if (selectedParam === 'Flow') renderDashboard();
+      } catch (e) {
+        prevDayDashboard = null;
+      }
+    }
+
     async function selectQuickDate(offsetDays) {
       selectedDateISO = getVNDateISO(offsetDays);
+      prevDayLoadedForDate = "";
       updateDateButtonsUI();
       await loadDashboardForSelectedDate();
     }
@@ -333,6 +583,7 @@
     async function onDatePickerChange(dateVal) {
       if (!dateVal) return;
       selectedDateISO = dateVal;
+      prevDayLoadedForDate = "";
       updateDateButtonsUI();
       await loadDashboardForSelectedDate();
     }
@@ -348,7 +599,7 @@
       }
 
       try {
-        const res = await fetch(`/api/data?date=${encodeURIComponent(selectedDateISO)}`);
+        const res = await safeApiFetch(`/api/data?date=${encodeURIComponent(selectedDateISO)}`);
         const histData = await res.json();
         if (noticeEl) {
           if (histData.has_data === false) {
@@ -360,6 +611,7 @@
         dashboardStations = (histData.stations && histData.stations.length) ? histData.stations : latestStations;
         latestDashboard = histData.dashboard;
         renderDashboard();
+        fetchPreviousDayForComparison(selectedDateISO);
       } catch (e) {
         console.error('Lỗi tải dữ liệu lịch sử:', e);
       }
@@ -542,27 +794,384 @@
       box.classList.toggle('hidden');
     }
 
+    // Tính tổng lưu lượng xả thải (m³) riêng cho từng tháp từ danh sách điểm đo trong một dashboard
+    function calcStationTotalFlowFromDash(dashObj, targetKey) {
+      if (!targetKey || !dashObj || !Array.isArray(dashObj.points)) return null;
+      const defaultStepHours = (parseFloat(currentConfig.interval_minutes) || 5) / 60;
+      const stationPts = dashObj.points
+        .filter(p => p.station_key === targetKey && p.values && p.values.Flow !== undefined && p.values.Flow !== null && !isNaN(Number(p.values.Flow)))
+        .map(p => {
+          let mins = null;
+          if (p.time && p.time.includes(':')) {
+            const [hh, mm] = p.time.split(':').map(n => parseInt(n, 10));
+            if (!isNaN(hh) && !isNaN(mm)) mins = hh * 60 + mm;
+          }
+          return { mins, flow: Number(p.values.Flow) };
+        });
+
+      if (!stationPts.length) return null;
+
+      const uniquePts = [];
+      for (const pt of stationPts) {
+        if (uniquePts.length === 0 || pt.mins === null || uniquePts[uniquePts.length - 1].mins !== pt.mins) {
+          uniquePts.push(pt);
+        } else {
+          uniquePts[uniquePts.length - 1] = pt;
+        }
+      }
+
+      let totalM3 = 0;
+      for (let i = 0; i < uniquePts.length; i++) {
+        let dtHours = defaultStepHours;
+        if (i > 0 && uniquePts[i].mins !== null && uniquePts[i - 1].mins !== null) {
+          const diffMins = uniquePts[i].mins - uniquePts[i - 1].mins;
+          if (diffMins > 0 && diffMins <= 60) {
+            dtHours = diffMins / 60;
+          }
+        }
+        totalM3 += uniquePts[i].flow * dtHours;
+      }
+      return totalM3;
+    }
+
+    function formatTowerDiff(curVal, prevVal) {
+      if (curVal === null || prevVal === null || isNaN(curVal) || isNaN(prevVal)) {
+        return { text: '--', cls: 'block text-[9px] text-slate-500 mt-0.5' };
+      }
+      const diff = curVal - prevVal;
+      if (Math.abs(diff) < 0.05) {
+        return { text: '0.0 m³', cls: 'block text-[9px] text-slate-400 mt-0.5' };
+      }
+      if (diff > 0) {
+        return { text: `+${diff.toFixed(1)}`, cls: 'block text-[9px] font-semibold text-amber-400 mt-0.5' };
+      }
+      return { text: `${diff.toFixed(1)}`, cls: 'block text-[9px] font-semibold text-emerald-400 mt-0.5' };
+    }
+
+    function calcStationParamStats(dashObj, targetKey, paramName) {
+      if (!targetKey || !dashObj || !Array.isArray(dashObj.points)) {
+        return { avg: null, max: null, min: null };
+      }
+      const vals = dashObj.points
+        .filter(p => p.station_key === targetKey && p.values && p.values[paramName] !== undefined && p.values[paramName] !== null)
+        .map(p => Number(p.values[paramName]))
+        .filter(v => !isNaN(v));
+      if (!vals.length) return { avg: null, max: null, min: null };
+      const sum = vals.reduce((a, b) => a + b, 0);
+      return {
+        avg: Number((sum / vals.length).toFixed(2)),
+        max: Number(Math.max(...vals).toFixed(2)),
+        min: Number(Math.min(...vals).toFixed(2))
+      };
+    }
+
+    // --- XUẤT BÁO CÁO EXCEL (.XLSX) CHUẨN 2 SHEET THEO ĐÚNG NGÀY ĐANG CHỌN ---
+    function exportExcelXLSX() {
+      if (typeof XLSX === 'undefined') {
+        showToast('Đang tải thư viện Excel, vui lòng thử lại sau 2 giây...', '⏳');
+        return;
+      }
+      if (!latestDashboard || !Array.isArray(latestDashboard.points) || latestDashboard.points.length === 0) {
+        showToast('Ngày đang chọn chưa có dữ liệu để xuất Excel!', '⚠️');
+        return;
+      }
+
+      const refStations = dashboardStations.length ? dashboardStations : latestStations;
+      const k12 = refStations[0]?.key || '';
+      const k3  = refStations[1]?.key || '';
+      const k4  = refStations[2]?.key || '';
+
+      const f12 = calcStationTotalFlowFromDash(latestDashboard, k12);
+      const f3  = calcStationTotalFlowFromDash(latestDashboard, k3);
+      const f4  = calcStationTotalFlowFromDash(latestDashboard, k4);
+
+      const p12 = calcStationTotalFlowFromDash(prevDayDashboard, k12);
+      const p3  = calcStationTotalFlowFromDash(prevDayDashboard, k3);
+      const p4  = calcStationTotalFlowFromDash(prevDayDashboard, k4);
+
+      const tss12 = calcStationParamStats(latestDashboard, k12, 'TSS');
+      const tss3  = calcStationParamStats(latestDashboard, k3, 'TSS');
+      const tss4  = calcStationParamStats(latestDashboard, k4, 'TSS');
+
+      const ph12 = calcStationParamStats(latestDashboard, k12, 'pH');
+      const ph3  = calcStationParamStats(latestDashboard, k3, 'pH');
+      const ph4  = calcStationParamStats(latestDashboard, k4, 'pH');
+
+      const temp12 = calcStationParamStats(latestDashboard, k12, 'Temp');
+      const temp3  = calcStationParamStats(latestDashboard, k3, 'Temp');
+      const temp4  = calcStationParamStats(latestDashboard, k4, 'Temp');
+
+      const logs = latestDashboard.exceed_logs || [];
+      const countExceedByName = (keyword) => logs.filter(l => (l.station || '').toLowerCase().includes(keyword)).length;
+
+      const validFlows = [f12, f3, f4].filter(v => v !== null && !isNaN(v));
+      const sumCur = validFlows.length ? Number(validFlows.reduce((a, b) => a + b, 0).toFixed(1)) : '-';
+
+      const validPrev = [p12, p3, p4].filter(v => v !== null && !isNaN(v));
+      const diffTotal = (validFlows.length && validPrev.length)
+        ? Number((validFlows.reduce((a, b) => a + b, 0) - validPrev.reduce((a, b) => a + b, 0)).toFixed(1))
+        : '-';
+
+      const fmtNum = (val, dec = 1) => (val !== null && val !== undefined && !isNaN(val)) ? Number(val.toFixed(dec)) : '-';
+      const fmtDiff = (cur, prev) => (cur !== null && prev !== null && !isNaN(cur) && !isNaN(prev)) ? Number((cur - prev).toFixed(1)) : '-';
+
+      const displayDate = latestDashboard.date || selectedDateISO;
+
+      // Sheet 1: Bảng tổng hợp theo từng tháp
+      const summaryRows = [
+        ['BÁO CÁO VẬN HÀNH QUAN TRẮC TỰ ĐỘNG - MASTERI THẢO ĐIỀN'],
+        [`Ngày dữ liệu: ${displayDate}`],
+        [],
+        [
+          'Trạm quan trắc',
+          'Tổng lưu lượng (m³)',
+          'Chênh lệch ngày trước (m³)',
+          'TSS Trung bình (mg/L)',
+          'TSS Cao nhất (mg/L)',
+          'pH Trung bình',
+          'Nhiệt độ TB (°C)',
+          'Số lần vượt ngưỡng'
+        ],
+        [
+          refStations[0]?.name || 'Tháp CT1&2',
+          fmtNum(f12, 1),
+          fmtDiff(f12, p12),
+          tss12.avg ?? '-',
+          tss12.max ?? '-',
+          ph12.avg ?? '-',
+          temp12.avg ?? '-',
+          countExceedByName('ct1')
+        ],
+        [
+          refStations[1]?.name || 'Tháp CT3',
+          fmtNum(f3, 1),
+          fmtDiff(f3, p3),
+          tss3.avg ?? '-',
+          tss3.max ?? '-',
+          ph3.avg ?? '-',
+          temp3.avg ?? '-',
+          countExceedByName('ct3')
+        ],
+        [
+          refStations[2]?.name || 'Tháp CT4',
+          fmtNum(f4, 1),
+          fmtDiff(f4, p4),
+          tss4.avg ?? '-',
+          tss4.max ?? '-',
+          ph4.avg ?? '-',
+          temp4.avg ?? '-',
+          countExceedByName('ct4')
+        ],
+        [
+          'TỔNG CỘNG / TOÀN TRẠM',
+          sumCur,
+          diffTotal,
+          '-',
+          (latestDashboard.stats?.TSS?.max ?? '-'),
+          '-',
+          '-',
+          latestDashboard.exceed_count ?? 0
+        ]
+      ];
+
+      // Sheet 2: Chi tiết theo từng mốc thời gian (ghép ngang 3 tháp trên cùng 1 dòng)
+      const round5Min = (timeStr) => {
+        if (!timeStr || !timeStr.includes(':')) return timeStr || '';
+        const [hh, mm] = timeStr.split(':');
+        const m5 = Math.floor(parseInt(mm, 10) / 5) * 5;
+        return `${hh.padStart(2, '0')}:${String(m5).padStart(2, '0')}`;
+      };
+
+      const bucketMap = new Map();
+      for (const p of latestDashboard.points) {
+        const bTime = round5Min(p.time);
+        if (!bucketMap.has(bTime)) {
+          bucketMap.set(bTime, {});
+        }
+        bucketMap.get(bTime)[p.station_key] = p.values || {};
+      }
+
+      const sortedTimes = Array.from(bucketMap.keys()).sort();
+
+      const detailHeader = [
+        'Ngày đo',
+        'Giờ đo',
+        'CT1&2 - TSS (mg/L)',
+        'CT1&2 - Lưu lượng (m³/h)',
+        'CT1&2 - pH',
+        'CT1&2 - Nhiệt độ (°C)',
+        'CT3 - TSS (mg/L)',
+        'CT3 - Lưu lượng (m³/h)',
+        'CT3 - pH',
+        'CT3 - Nhiệt độ (°C)',
+        'CT4 - TSS (mg/L)',
+        'CT4 - Lưu lượng (m³/h)',
+        'CT4 - pH',
+        'CT4 - Nhiệt độ (°C)'
+      ];
+
+      const detailRows = [detailHeader];
+      for (const tStr of sortedTimes) {
+        const rowObj = bucketMap.get(tStr);
+        const v12 = rowObj[k12] || {};
+        const v3  = rowObj[k3]  || {};
+        const v4  = rowObj[k4]  || {};
+        detailRows.push([
+          displayDate,
+          tStr,
+          v12.TSS  !== undefined && v12.TSS  !== null ? Number(v12.TSS)  : '',
+          v12.Flow !== undefined && v12.Flow !== null ? Number(v12.Flow) : '',
+          v12.pH   !== undefined && v12.pH   !== null ? Number(v12.pH)   : '',
+          v12.Temp !== undefined && v12.Temp !== null ? Number(v12.Temp) : '',
+          v3.TSS   !== undefined && v3.TSS   !== null ? Number(v3.TSS)   : '',
+          v3.Flow  !== undefined && v3.Flow  !== null ? Number(v3.Flow)  : '',
+          v3.pH    !== undefined && v3.pH    !== null ? Number(v3.pH)    : '',
+          v3.Temp  !== undefined && v3.Temp  !== null ? Number(v3.Temp)  : '',
+          v4.TSS   !== undefined && v4.TSS   !== null ? Number(v4.TSS)   : '',
+          v4.Flow  !== undefined && v4.Flow  !== null ? Number(v4.Flow)  : '',
+          v4.pH    !== undefined && v4.pH    !== null ? Number(v4.pH)    : '',
+          v4.Temp  !== undefined && v4.Temp  !== null ? Number(v4.Temp)  : ''
+        ]);
+      }
+
+      const wb = XLSX.utils.book_new();
+      const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+      wsSummary['!cols'] = [
+        { wch: 28 }, { wch: 20 }, { wch: 25 }, { wch: 22 },
+        { wch: 20 }, { wch: 15 }, { wch: 18 }, { wch: 20 }
+      ];
+
+      const wsDetail = XLSX.utils.aoa_to_sheet(detailRows);
+      wsDetail['!cols'] = [
+        { wch: 13 }, { wch: 10 },
+        { wch: 18 }, { wch: 22 }, { wch: 13 }, { wch: 20 },
+        { wch: 18 }, { wch: 22 }, { wch: 13 }, { wch: 20 },
+        { wch: 18 }, { wch: 22 }, { wch: 13 }, { wch: 20 }
+      ];
+
+      XLSX.utils.book_append_sheet(wb, wsSummary, 'Tong_Hop_Ngay');
+      XLSX.utils.book_append_sheet(wb, wsDetail, 'Chi_Tiet_Theo_Gio');
+
+      const fileName = `Bao_Cao_Quan_Trac_Masteri_${selectedDateISO}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+      showToast(`Đã xuất file ${fileName} (2 sheet chia sẵn cột)!`, '📊');
+    }
+
     function renderDashboard() {
       if (!latestDashboard) return;
       const onToday = isViewingToday();
+      const isTSS = selectedParam === 'TSS';
+      const isFlow = selectedParam === 'Flow';
+      const paramLabel = PARAM_DISPLAY_NAMES[selectedParam] || selectedParam;
+
       document.getElementById('dashDate').innerText = latestDashboard.date || '--/--/----';
-      document.getElementById('kpiExceedTitle').innerText = onToday ? 'Số lần vượt ngưỡng hôm nay' : 'Số lần vượt ngưỡng trong ngày';
-      document.getElementById('kpiCurModeText').innerText = onToday ? 'Hiện tại' : 'Cuối ngày';
-      document.getElementById('kpiExceedCount').innerText = latestDashboard.exceed_count ?? 0;
 
-      const st = (latestDashboard.stats || {})[selectedParam] || {};
-      const unitStr = st.unit || '';
-
-      document.getElementById('kpiCurLabel').innerText = selectedParam;
-      document.getElementById('kpiCurUnit').innerText  = unitStr;
-      document.getElementById('kpiAvgLabel').innerText = selectedParam;
-      document.getElementById('kpiAvgUnit').innerText  = unitStr;
-      document.getElementById('kpiMaxLabel').innerText = selectedParam;
-      document.getElementById('kpiMaxVal').innerText   = st.max !== null && st.max !== undefined ? st.max : '--';
-      document.getElementById('kpiMaxUnit').innerText  = unitStr;
-      document.getElementById('kpiLimitVal').innerText = `Ngưỡng: ${st.limit_min ?? '--'} - ${st.limit_max ?? '--'} ${unitStr}`;
+      const kpiGrid = document.getElementById('kpiCardsGrid');
+      const exceedCard = document.getElementById('kpiExceedCard');
+      const flowTotalCard = document.getElementById('kpiFlowTotalCard');
+      const exceedLogBox = document.getElementById('exceedLogBox');
 
       const refStations = dashboardStations.length ? dashboardStations : latestStations;
+
+      if (isTSS) {
+        kpiGrid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6';
+        exceedCard.classList.remove('hidden');
+        flowTotalCard.classList.add('hidden');
+        document.getElementById('kpiExceedTitle').innerText = onToday ? 'Số lần vượt ngưỡng hôm nay' : 'Số lần vượt ngưỡng trong ngày';
+        document.getElementById('kpiExceedCount').innerText = latestDashboard.exceed_count ?? 0;
+      } else if (isFlow) {
+        kpiGrid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6';
+        exceedCard.classList.add('hidden');
+        if (exceedLogBox) exceedLogBox.classList.add('hidden');
+        flowTotalCard.classList.remove('hidden');
+        document.getElementById('kpiFlowTotalTitle').innerText = onToday
+          ? 'Tổng lưu lượng xả thải hôm nay (m³)'
+          : 'Tổng lưu lượng xả thải trong ngày (m³)';
+
+        const k12 = refStations[0]?.key;
+        const k3  = refStations[1]?.key;
+        const k4  = refStations[2]?.key;
+
+        const f12 = calcStationTotalFlowFromDash(latestDashboard, k12);
+        const f3  = calcStationTotalFlowFromDash(latestDashboard, k3);
+        const f4  = calcStationTotalFlowFromDash(latestDashboard, k4);
+
+        const p12 = calcStationTotalFlowFromDash(prevDayDashboard, k12);
+        const p3  = calcStationTotalFlowFromDash(prevDayDashboard, k3);
+        const p4  = calcStationTotalFlowFromDash(prevDayDashboard, k4);
+
+        document.getElementById('kpiFlowCT12').innerText = f12 !== null ? f12.toFixed(1) : '--';
+        document.getElementById('kpiFlowCT3').innerText  = f3  !== null ? f3.toFixed(1)  : '--';
+        document.getElementById('kpiFlowCT4').innerText  = f4  !== null ? f4.toFixed(1)  : '--';
+
+        const d12 = formatTowerDiff(f12, p12);
+        const d3  = formatTowerDiff(f3, p3);
+        const d4  = formatTowerDiff(f4, p4);
+
+        const elD12 = document.getElementById('kpiFlowDiffCT12');
+        const elD3  = document.getElementById('kpiFlowDiffCT3');
+        const elD4  = document.getElementById('kpiFlowDiffCT4');
+        elD12.innerText = d12.text; elD12.className = d12.cls;
+        elD3.innerText  = d3.text;  elD3.className  = d3.cls;
+        elD4.innerText  = d4.text;  elD4.className  = d4.cls;
+
+        const validCur  = [f12, f3, f4].filter(v => v !== null && !isNaN(v));
+        const validPrev = [p12, p3, p4].filter(v => v !== null && !isNaN(v));
+        const sumCur  = validCur.reduce((a, b) => a + b, 0);
+        const sumPrev = validPrev.reduce((a, b) => a + b, 0);
+
+        const subEl = document.getElementById('kpiFlowSub');
+        const compareLabel = onToday ? 'hôm qua' : 'ngày trước';
+
+        if (validCur.length === 0) {
+          subEl.className = 'text-[10px] leading-snug text-slate-500 mt-1.5 block';
+          subEl.innerText = 'Chưa có dữ liệu lưu lượng trong ngày';
+        } else if (validPrev.length > 0 && sumPrev > 0) {
+          const diffTotal = sumCur - sumPrev;
+          const pct = ((diffTotal / sumPrev) * 100).toFixed(1);
+          if (Math.abs(diffTotal) < 0.05) {
+            subEl.className = 'text-[10px] leading-snug text-slate-300 mt-1.5 block';
+            subEl.innerText = `Tổng: ${sumCur.toFixed(1)} m³ (Bằng ${compareLabel})`;
+          } else if (diffTotal > 0) {
+            subEl.className = 'text-[10px] leading-snug font-medium text-amber-300 mt-1.5 block';
+            subEl.innerText = `Tổng: ${sumCur.toFixed(1)} m³ (▲ +${diffTotal.toFixed(1)} m³ / +${pct}% so với ${compareLabel})`;
+          } else {
+            subEl.className = 'text-[10px] leading-snug font-medium text-emerald-300 mt-1.5 block';
+            subEl.innerText = `Tổng: ${sumCur.toFixed(1)} m³ (▼ ${diffTotal.toFixed(1)} m³ / ${pct}% so với ${compareLabel})`;
+          }
+        } else {
+          subEl.className = 'text-[10px] leading-snug text-slate-400 mt-1.5 block';
+          subEl.innerText = `Tổng 3 tháp: ${sumCur.toFixed(1)} m³ (Chưa có dữ liệu ${compareLabel})`;
+        }
+      } else {
+        // Tab pH và Nhiệt độ: Chỉ hiển thị 3 ô giãn đều
+        kpiGrid.className = 'grid grid-cols-1 md:grid-cols-3 gap-4 mb-6';
+        exceedCard.classList.add('hidden');
+        flowTotalCard.classList.add('hidden');
+        if (exceedLogBox) exceedLogBox.classList.add('hidden');
+      }
+
+      document.getElementById('kpiCurModeText').innerText = onToday ? 'Hiện tại' : 'Cuối ngày';
+
+      const st = (latestDashboard.stats || {})[selectedParam] || {};
+      const unitStr = (st.unit !== undefined && st.unit !== null && st.unit !== '-')
+        ? st.unit
+        : (PARAM_DEFAULT_UNITS[selectedParam] || '');
+
+      document.getElementById('kpiCurLabel').innerText = paramLabel;
+      document.getElementById('kpiCurUnit').innerText  = unitStr;
+      document.getElementById('kpiAvgLabel').innerText = paramLabel;
+      document.getElementById('kpiAvgUnit').innerText  = unitStr;
+      document.getElementById('kpiMaxLabel').innerText = paramLabel;
+      document.getElementById('kpiMaxVal').innerText   = st.max !== null && st.max !== undefined ? st.max : '--';
+      document.getElementById('kpiMaxUnit').innerText  = unitStr;
+
+      if (isTSS) {
+        document.getElementById('kpiLimitVal').innerText = `Ngưỡng: ${st.limit_min ?? '--'} - ${st.limit_max ?? '--'} ${unitStr}`;
+      } else {
+        document.getElementById('kpiLimitVal').innerText = 'Ngưỡng: Không giới hạn';
+      }
+
       const getCurVal = (stationObj) => {
         if (!stationObj || !stationObj.metrics) return '--';
         const m = stationObj.metrics.find(item => item.param.toLowerCase() === selectedParam.toLowerCase());
@@ -572,11 +1181,9 @@
       document.getElementById('kpiCurCT3').innerText  = getCurVal(refStations[1]);
       document.getElementById('kpiCurCT4').innerText  = getCurVal(refStations[2]);
 
-      if (selectedParam === 'Flow') {
-        document.getElementById('kpiCurSub').innerText = `Tổng lưu lượng ngày: ${latestDashboard.total_flow_m3 ?? 0} m³`;
-      } else {
-        document.getElementById('kpiCurSub').innerText = onToday ? `Số liệu đo mới nhất từng trạm` : `Số liệu chốt cuối ngày từng trạm`;
-      }
+      document.getElementById('kpiCurSub').innerText = onToday
+        ? 'Số liệu đo mới nhất từng trạm'
+        : 'Số liệu chốt cuối ngày từng trạm';
 
       const calcStationAvg = (targetKey) => {
         if (!targetKey) return '--';
@@ -632,7 +1239,48 @@
       const dsCT12 = buildSeries(keyCT12);
       const dsCT3  = buildSeries(keyCT3);
       const dsCT4  = buildSeries(keyCT4);
-      const limitLine = timeLabels.map(() => st.limit_max ?? null);
+
+      const datasets = [
+        {
+          label: 'CT1&2',
+          data: dsCT12,
+          borderColor: '#34d399',
+          backgroundColor: '#34d399',
+          borderWidth: 2,
+          tension: 0.25,
+          spanGaps: true
+        },
+        {
+          label: 'CT3',
+          data: dsCT3,
+          borderColor: '#38bdf8',
+          backgroundColor: '#38bdf8',
+          borderWidth: 2,
+          tension: 0.25,
+          spanGaps: true
+        },
+        {
+          label: 'CT4',
+          data: dsCT4,
+          borderColor: '#fbbf24',
+          backgroundColor: '#fbbf24',
+          borderWidth: 2,
+          tension: 0.25,
+          spanGaps: true
+        }
+      ];
+
+      if (isTSS && st.limit_max !== null && st.limit_max !== undefined) {
+        datasets.push({
+          label: `Ngưỡng Max (${st.limit_max})`,
+          data: timeLabels.map(() => st.limit_max),
+          borderColor: '#f87171',
+          borderWidth: 1.5,
+          borderDash: [6, 6],
+          pointRadius: 0,
+          fill: false
+        });
+      }
 
       const ctx = document.getElementById('trendChart').getContext('2d');
       if (trendChartInstance) trendChartInstance.destroy();
@@ -641,44 +1289,7 @@
         type: 'line',
         data: {
           labels: timeLabels,
-          datasets: [
-            {
-              label: 'CT1&2',
-              data: dsCT12,
-              borderColor: '#34d399',
-              backgroundColor: '#34d399',
-              borderWidth: 2,
-              tension: 0.25,
-              spanGaps: true
-            },
-            {
-              label: 'CT3',
-              data: dsCT3,
-              borderColor: '#38bdf8',
-              backgroundColor: '#38bdf8',
-              borderWidth: 2,
-              tension: 0.25,
-              spanGaps: true
-            },
-            {
-              label: 'CT4',
-              data: dsCT4,
-              borderColor: '#fbbf24',
-              backgroundColor: '#fbbf24',
-              borderWidth: 2,
-              tension: 0.25,
-              spanGaps: true
-            },
-            {
-              label: `Ngưỡng Max (${st.limit_max ?? ''})`,
-              data: limitLine,
-              borderColor: '#f87171',
-              borderWidth: 1.5,
-              borderDash: [6, 6],
-              pointRadius: 0,
-              fill: false
-            }
-          ]
+          datasets: datasets
         },
         options: {
           responsive: true,
@@ -696,7 +1307,7 @@
     }
 
     async function loadData() {
-      const res = await fetch('/api/data');
+      const res = await safeApiFetch('/api/data');
       const data = await res.json();
       
       document.getElementById('lastUpdated').innerText = 'Cập nhật: ' + data.last_updated;
@@ -727,10 +1338,19 @@
 
       evaluateTssAlarm(sortedStations);
 
-      container.innerHTML = sortedStations.map(st => `
-        <div class="bg-slate-800 p-5 rounded-xl border border-slate-700 shadow-lg">
-          <h3 class="font-bold text-emerald-400 text-base mb-1">${st.name}</h3>
-          <p class="text-[11px] text-slate-400 mb-3 border-b border-slate-700 pb-2">Thời gian đo: ${st.record_time}</p>
+      container.innerHTML = sortedStations.map(st => {
+        const sig = getStationSignalBadge(st.record_time);
+        const cardBorder = sig.isStale
+          ? 'bg-slate-800 p-5 rounded-xl border border-amber-500/70 shadow-lg'
+          : 'bg-slate-800 p-5 rounded-xl border border-slate-700 shadow-lg';
+
+        return `
+        <div class="${cardBorder}">
+          <h3 class="font-bold text-emerald-400 text-base mb-0.5">${st.name}</h3>
+          <div class="flex flex-wrap items-center justify-between gap-1 mb-3 border-b border-slate-700 pb-2">
+            <p class="text-[11px] text-slate-400 mt-1">Thời gian đo: ${st.record_time}</p>
+            ${sig.html}
+          </div>
           <div class="space-y-2.5">
             ${st.metrics.length ? st.metrics.map(m => `
               <div class="flex justify-between items-center p-2.5 rounded-lg ${m.is_over ? 'bg-red-950/80 border border-red-500 animate-pulse' : 'bg-slate-900/80'}">
@@ -746,23 +1366,24 @@
             `).join('') : '<p class="text-xs text-amber-300">Chưa khớp tên thông số. Mở mục "Xem cấu trúc JSON gốc" bên dưới để kiểm tra tên biến.</p>'}
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
 
       latestStations = sortedStations;
 
-      // Chỉ cập nhật biểu đồ Dashboard nếu người dùng đang ở tab "Hôm nay"
       if (isViewingToday()) {
         const noticeEl = document.getElementById('noHistoryNotice');
         if (noticeEl) noticeEl.classList.add('hidden');
         dashboardStations = sortedStations;
         latestDashboard = data.dashboard;
         renderDashboard();
+        fetchPreviousDayForComparison(selectedDateISO);
       }
     }
 
     function renderStationInputs(stations) {
       const box = document.getElementById('stationListConfig');
-      box.innerHTML = stations.map((st, idx) => `
+      box.innerHTML = stations.map(st => `
         <div class="grid grid-cols-1 md:grid-cols-12 gap-2 station-row">
           <input type="text" placeholder="Tên trạm" value="${st.name}" class="st-name md:col-span-4 bg-slate-900 border border-slate-700 rounded px-3 py-1.5 text-xs text-white" />
           <input type="text" placeholder="stationKey" value="${st.key}" class="st-key md:col-span-7 bg-slate-900 border border-slate-700 rounded px-3 py-1.5 text-xs text-slate-300 font-mono" />
@@ -784,7 +1405,7 @@
     }
 
     async function loadConfig() {
-      const res = await fetch('/api/config');
+      const res = await safeApiFetch('/api/config');
       currentConfig = await res.json();
       document.getElementById('ntfyTopic').value = currentConfig.ntfy_topic;
       document.getElementById('intervalMin').value = currentConfig.interval_minutes;
@@ -822,7 +1443,7 @@
         document.getElementById('configLockBar').classList.add('hidden');
         document.getElementById('configPanel').classList.remove('hidden');
       } else {
-        alert("Sai mật khẩu! Bạn không có quyền mở khóa cài đặt.");
+        showToast("Sai mật khẩu! Bạn không có quyền mở khóa cài đặt.", "❌");
         inputEl.value = "";
         inputEl.focus();
       }
@@ -838,7 +1459,7 @@
 
     async function saveConfig() {
       if (verifiedAdminPin !== "120890") {
-        alert("Vui lòng mở khóa bằng mật khẩu trước khi lưu!");
+        showToast("Vui lòng mở khóa bằng mật khẩu trước khi lưu!", "🔒");
         return;
       }
 
@@ -868,23 +1489,24 @@
         thresholds: updatedThresholds
       };
 
-      const res = await fetch('/api/config', {
+      const res = await safeApiFetch('/api/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
       if (res.ok) {
-        alert('Đã lưu cấu hình thành công! Hệ thống đã tự khóa lại.');
+        showToast('Đã lưu cấu hình thành công! Hệ thống đã tự khóa lại.', '✅');
         lockConfigPanel();
       } else {
-        alert('Lỗi lưu cấu hình: ' + res.status);
+        showToast('Lỗi lưu cấu hình: ' + res.status, '❌');
       }
     }
 
     async function forceRefresh() {
       document.getElementById('statusBadge').innerText = 'Đang kéo API...';
-      await fetch('/api/refresh', { method: 'POST' });
+      await safeApiFetch('/api/refresh', { method: 'POST' });
       await loadData();
+      if (IS_BLOB_PREVIEW) showToast('Đã làm mới dữ liệu xem trước!', '🔄');
     }
 
     async function testAlert() {
@@ -894,9 +1516,9 @@
         false
       );
       if (ok) {
-        alert("Đã gửi thành công tới app ntfy trên điện thoại!");
+        showToast("Đã gửi thành công tới app ntfy trên điện thoại!", "📲");
       } else {
-        alert("Không gửi được tới ntfy.sh, vui lòng kiểm tra kết nối mạng!");
+        showToast("Không gửi được tới ntfy.sh, vui lòng kiểm tra kết nối mạng!", "⚠️");
       }
     }
 
@@ -911,7 +1533,7 @@
 
       if (now - lastPingTimestamp >= 3 * 60 * 1000) {
         lastPingTimestamp = now;
-        fetch('/api/data').catch(() => {});
+        safeApiFetch('/api/data').catch(() => {});
       }
 
       if (!forceNow && (now - lastPullTimestamp < intervalMs)) return;
@@ -919,7 +1541,7 @@
       isPullingNow = true;
       try {
         document.getElementById('statusBadge').innerText = 'Đang kéo API...';
-        await fetch('/api/refresh', { method: 'POST' });
+        await safeApiFetch('/api/refresh', { method: 'POST' });
         await loadData();
         lastPullTimestamp = Date.now();
       } catch (err) {
