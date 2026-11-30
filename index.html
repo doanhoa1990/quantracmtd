@@ -1044,4 +1044,32 @@
         lastPullTimestamp = Date.now();
       } catch (err) {
         console.error('Lỗi kéo dữ liệu tự động, sẽ thử lại sau 15s:', err);
-        document.getElementById('status
+       document.getElementById('statusBadge').innerText = 'Mất kết nối - Đang thử lại...';
+      } finally {
+        isPullingNow = false;
+      }
+    }
+
+    async function startAutoLoop() {
+      updateDateButtonsUI();
+      try {
+        await loadConfig();
+      } catch (e) {
+        console.error('Lỗi tải config:', e);
+      }
+      await safePullAndRender(true);
+
+      setInterval(() => {
+        safePullAndRender(false);
+      }, 15 * 1000);
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          safePullAndRender(false);
+        }
+      });
+    }
+    startAutoLoop();
+  </script>
+</body>
+</html>
