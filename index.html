@@ -68,7 +68,7 @@
           <p class="text-xs text-slate-400 mt-0.5">Tổng hợp dữ liệu 24 giờ trong ngày <span id="dashDate" class="font-semibold text-slate-200">--/--/----</span></p>
         </div>
 
-        <!-- Bộ chọn ngày + Bộ chọn thông số -->
+        <!-- Bộ chọn ngày + Bộ chọn thông số (TSS -> Lưu lượng -> pH -> Nhiệt độ) -->
         <div class="flex flex-wrap items-center gap-2">
           <div class="flex items-center gap-1.5 bg-slate-900/90 p-1 rounded-lg border border-slate-700">
             <button id="btnYesterday" type="button" onclick="selectQuickDate(-1)" class="px-2.5 py-1 rounded text-xs font-semibold text-slate-300 hover:bg-slate-700 transition">
@@ -82,8 +82,8 @@
 
           <div class="flex flex-wrap gap-1.5" id="paramSelector">
             <button onclick="selectChartParam('TSS')" data-param="TSS" class="param-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white">TSS</button>
-            <button onclick="selectChartParam('pH')" data-param="pH" class="param-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-300 hover:bg-slate-600">pH</button>
             <button onclick="selectChartParam('Flow')" data-param="Flow" class="param-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-300 hover:bg-slate-600">Lưu lượng</button>
+            <button onclick="selectChartParam('pH')" data-param="pH" class="param-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-300 hover:bg-slate-600">pH</button>
             <button onclick="selectChartParam('Temp')" data-param="Temp" class="param-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-300 hover:bg-slate-600">Nhiệt độ</button>
           </div>
         </div>
@@ -95,8 +95,8 @@
         <button onclick="selectQuickDate(0)" class="bg-amber-500 text-slate-950 font-bold px-3 py-1 rounded-lg ml-3 shrink-0">Quay về Hôm nay</button>
       </div>
 
-      <!-- 4 Thẻ Counter KPI Động Theo Từng Tab -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <!-- Khung thẻ Counter KPI Động Theo Từng Tab (4 ô cho TSS/Lưu lượng, 3 ô cho pH/Nhiệt độ) -->
+      <div id="kpiCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <!-- Thẻ 1A: Số lần vượt ngưỡng (Chỉ hiện khi đang chọn tab TSS) -->
         <div id="kpiExceedCard" class="bg-slate-900/90 p-4 rounded-xl border border-slate-700">
           <span id="kpiExceedTitle" class="text-xs text-slate-400 block">Số lần vượt ngưỡng hôm nay</span>
@@ -107,7 +107,7 @@
           <span class="text-[11px] text-slate-500 mt-1 block">Tính trên cả 3 trạm</span>
         </div>
 
-        <!-- Thẻ 1B: Tổng lưu lượng xả thải của từng tháp (Hiện khi chọn pH, Lưu lượng, Nhiệt độ) -->
+        <!-- Thẻ 1B: Tổng lưu lượng xả thải của từng tháp (Chỉ hiện khi đang chọn tab Lưu lượng) -->
         <div id="kpiFlowTotalCard" class="hidden bg-slate-900/90 p-4 rounded-xl border border-slate-700">
           <div class="flex justify-between items-center">
             <span id="kpiFlowTotalTitle" class="text-xs text-slate-400">Tổng lưu lượng xả thải hôm nay (m³)</span>
@@ -623,10 +623,12 @@
       if (!latestDashboard) return;
       const onToday = isViewingToday();
       const isTSS = selectedParam === 'TSS';
+      const isFlow = selectedParam === 'Flow';
       const paramLabel = PARAM_DISPLAY_NAMES[selectedParam] || selectedParam;
 
       document.getElementById('dashDate').innerText = latestDashboard.date || '--/--/----';
 
+      const kpiGrid = document.getElementById('kpiCardsGrid');
       const exceedCard = document.getElementById('kpiExceedCard');
       const flowTotalCard = document.getElementById('kpiFlowTotalCard');
       const exceedLogBox = document.getElementById('exceedLogBox');
@@ -634,11 +636,13 @@
       const refStations = dashboardStations.length ? dashboardStations : latestStations;
 
       if (isTSS) {
+        kpiGrid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6';
         exceedCard.classList.remove('hidden');
         flowTotalCard.classList.add('hidden');
         document.getElementById('kpiExceedTitle').innerText = onToday ? 'Số lần vượt ngưỡng hôm nay' : 'Số lần vượt ngưỡng trong ngày';
         document.getElementById('kpiExceedCount').innerText = latestDashboard.exceed_count ?? 0;
-      } else {
+      } else if (isFlow) {
+        kpiGrid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6';
         exceedCard.classList.add('hidden');
         if (exceedLogBox) exceedLogBox.classList.add('hidden');
         flowTotalCard.classList.remove('hidden');
@@ -658,6 +662,12 @@
         document.getElementById('kpiFlowSub').innerText = sum3 > 0
           ? `Tổng cộng 3 tháp: ${sum3.toFixed(1)} m³`
           : 'Tính tổng lũy kế trong ngày (m³)';
+      } else {
+        // Tab pH và Nhiệt độ: Chỉ hiển thị 3 ô giãn đều
+        kpiGrid.className = 'grid grid-cols-1 md:grid-cols-3 gap-4 mb-6';
+        exceedCard.classList.add('hidden');
+        flowTotalCard.classList.add('hidden');
+        if (exceedLogBox) exceedLogBox.classList.add('hidden');
       }
 
       document.getElementById('kpiCurModeText').innerText = onToday ? 'Hiện tại' : 'Cuối ngày';
@@ -1044,7 +1054,7 @@
         lastPullTimestamp = Date.now();
       } catch (err) {
         console.error('Lỗi kéo dữ liệu tự động, sẽ thử lại sau 15s:', err);
-       document.getElementById('statusBadge').innerText = 'Mất kết nối - Đang thử lại...';
+        document.getElementById('statusBadge').innerText = 'Mất kết nối - Đang thử lại...';
       } finally {
         isPullingNow = false;
       }
