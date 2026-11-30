@@ -129,7 +129,7 @@
               <span id="kpiFlowDiffCT4" class="block text-[9px] text-slate-500 mt-0.5">--</span>
             </div>
           </div>
-          <span id="kpiFlowSub" class="text-[11px] text-slate-400 mt-1.5 block truncate">Tính tổng lũy kế trong ngày (m³)</span>
+          <span id="kpiFlowSub" class="text-[10px] leading-snug text-slate-400 mt-1.5 block">Tính tổng lũy kế trong ngày (m³)</span>
         </div>
 
         <!-- Thẻ 2: Giá trị hiện tại / cuối ngày từng trạm theo tab đang chọn -->
@@ -684,7 +684,7 @@
         flowTotalCard.classList.add('hidden');
         document.getElementById('kpiExceedTitle').innerText = onToday ? 'Số lần vượt ngưỡng hôm nay' : 'Số lần vượt ngưỡng trong ngày';
         document.getElementById('kpiExceedCount').innerText = latestDashboard.exceed_count ?? 0;
-      } else if (isFlow) {
+   } else if (isFlow) {
         kpiGrid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6';
         exceedCard.classList.add('hidden');
         if (exceedLogBox) exceedLogBox.classList.add('hidden');
@@ -729,23 +729,23 @@
         const compareLabel = onToday ? 'hôm qua' : 'ngày trước';
 
         if (validCur.length === 0) {
-          subEl.className = 'text-[11px] text-slate-500 mt-1.5 block truncate';
+          subEl.className = 'text-[10px] leading-snug text-slate-500 mt-1.5 block';
           subEl.innerText = 'Chưa có dữ liệu lưu lượng trong ngày';
         } else if (validPrev.length > 0 && sumPrev > 0) {
           const diffTotal = sumCur - sumPrev;
           const pct = ((diffTotal / sumPrev) * 100).toFixed(1);
           if (Math.abs(diffTotal) < 0.05) {
-            subEl.className = 'text-[11px] text-slate-300 mt-1.5 block truncate';
+            subEl.className = 'text-[10px] leading-snug text-slate-300 mt-1.5 block';
             subEl.innerText = `Tổng: ${sumCur.toFixed(1)} m³ (Bằng ${compareLabel})`;
           } else if (diffTotal > 0) {
-            subEl.className = 'text-[11px] font-medium text-amber-300 mt-1.5 block truncate';
+            subEl.className = 'text-[10px] leading-snug font-medium text-amber-300 mt-1.5 block';
             subEl.innerText = `Tổng: ${sumCur.toFixed(1)} m³ (▲ +${diffTotal.toFixed(1)} m³ / +${pct}% so với ${compareLabel})`;
           } else {
-            subEl.className = 'text-[11px] font-medium text-emerald-300 mt-1.5 block truncate';
+            subEl.className = 'text-[10px] leading-snug font-medium text-emerald-300 mt-1.5 block';
             subEl.innerText = `Tổng: ${sumCur.toFixed(1)} m³ (▼ ${diffTotal.toFixed(1)} m³ / ${pct}% so với ${compareLabel})`;
           }
         } else {
-          subEl.className = 'text-[11px] text-slate-400 mt-1.5 block truncate';
+          subEl.className = 'text-[10px] leading-snug text-slate-400 mt-1.5 block';
           subEl.innerText = `Tổng 3 tháp: ${sumCur.toFixed(1)} m³ (Chưa có dữ liệu ${compareLabel})`;
         }
       } else {
