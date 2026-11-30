@@ -95,16 +95,38 @@
         <button onclick="selectQuickDate(0)" class="bg-amber-500 text-slate-950 font-bold px-3 py-1 rounded-lg ml-3 shrink-0">Quay về Hôm nay</button>
       </div>
 
-      <!-- 4 Thẻ Counter KPI Đồng Nhất Cho Mỗi Tab -->
+      <!-- 4 Thẻ Counter KPI Động Theo Từng Tab -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <!-- Thẻ 1: Số lần vượt ngưỡng -->
-        <div class="bg-slate-900/90 p-4 rounded-xl border border-slate-700">
+        <!-- Thẻ 1A: Số lần vượt ngưỡng (Chỉ hiện khi đang chọn tab TSS) -->
+        <div id="kpiExceedCard" class="bg-slate-900/90 p-4 rounded-xl border border-slate-700">
           <span id="kpiExceedTitle" class="text-xs text-slate-400 block">Số lần vượt ngưỡng hôm nay</span>
           <div class="flex items-baseline justify-between mt-1">
             <span id="kpiExceedCount" class="text-2xl font-bold text-red-400">0</span>
             <button onclick="toggleExceedTable()" class="text-xs text-sky-400 hover:underline">Xem chi tiết</button>
           </div>
           <span class="text-[11px] text-slate-500 mt-1 block">Tính trên cả 3 trạm</span>
+        </div>
+
+        <!-- Thẻ 1B: Tổng lưu lượng xả thải của từng tháp (Hiện khi chọn pH, Lưu lượng, Nhiệt độ) -->
+        <div id="kpiFlowTotalCard" class="hidden bg-slate-900/90 p-4 rounded-xl border border-slate-700">
+          <div class="flex justify-between items-center">
+            <span id="kpiFlowTotalTitle" class="text-xs text-slate-400">Tổng lưu lượng xả thải hôm nay (m³)</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2 mt-2 text-center">
+            <div class="bg-slate-800/80 rounded-lg py-1.5 px-1">
+              <span class="block text-[10px] text-emerald-400 font-semibold">CT1&2</span>
+              <span id="kpiFlowCT12" class="text-base font-bold text-emerald-300">--</span>
+            </div>
+            <div class="bg-slate-800/80 rounded-lg py-1.5 px-1">
+              <span class="block text-[10px] text-sky-400 font-semibold">CT3</span>
+              <span id="kpiFlowCT3" class="text-base font-bold text-sky-300">--</span>
+            </div>
+            <div class="bg-slate-800/80 rounded-lg py-1.5 px-1">
+              <span class="block text-[10px] text-amber-400 font-semibold">CT4</span>
+              <span id="kpiFlowCT4" class="text-base font-bold text-amber-300">--</span>
+            </div>
+          </div>
+          <span id="kpiFlowSub" class="text-[11px] text-slate-500 mt-1.5 block truncate">Tính tổng lũy kế trong ngày (m³)</span>
         </div>
 
         <!-- Thẻ 2: Giá trị hiện tại / cuối ngày từng trạm theo tab đang chọn -->
@@ -127,7 +149,7 @@
               <span id="kpiCurCT4" class="text-base font-bold text-emerald-300">--</span>
             </div>
           </div>
-          <span id="kpiCurSub" class="text-[11px] text-slate-500 mt-1.5 block truncate">Số liệu mới nhất từng trạm</span>
+          <span id="kpiCurSub" class="text-[11px] text-slate-500 mt-1.5 block truncate">Số liệu đo mới nhất từng trạm</span>
         </div>
 
         <!-- Thẻ 3: Trung bình ngày từng trạm theo tab đang chọn -->
@@ -160,7 +182,7 @@
             <span id="kpiMaxVal" class="text-2xl font-bold text-sky-300">--</span>
             <span id="kpiMaxUnit" class="text-xs text-slate-400 ml-1">mg/L</span>
           </div>
-          <span id="kpiLimitVal" class="text-[11px] text-slate-500 mt-1 block">Ngưỡng cài đặt: --</span>
+          <span id="kpiLimitVal" class="text-[11px] text-slate-500 mt-1 block">Ngưỡng: --</span>
         </div>
       </div>
 
@@ -282,6 +304,20 @@
     let trendChartInstance = null;
     const NTFY_TOKEN = "tk_gej47si15da23mvx3h690ro3jkn0q";
     const sentAlertsClient = new Set();
+
+    const PARAM_DISPLAY_NAMES = {
+      TSS: 'TSS',
+      pH: 'pH',
+      Flow: 'Lưu lượng',
+      Temp: 'Nhiệt độ'
+    };
+
+    const PARAM_DEFAULT_UNITS = {
+      TSS: 'mg/L',
+      pH: '',
+      Flow: 'm³/h',
+      Temp: '°C'
+    };
 
     // --- QUẢN LÝ CHỌN NGÀY LỊCH SỬ ---
     function getVNDateISO(offsetDays = 0) {
@@ -542,27 +578,109 @@
       box.classList.toggle('hidden');
     }
 
+    // Tính tổng lưu lượng xả thải (m³) riêng cho từng tháp từ danh sách điểm đo trong ngày
+    function calcStationTotalFlowM3(targetKey) {
+      if (!targetKey || !latestDashboard || !Array.isArray(latestDashboard.points)) return '--';
+      const defaultStepHours = (parseFloat(currentConfig.interval_minutes) || 5) / 60;
+      const stationPts = latestDashboard.points
+        .filter(p => p.station_key === targetKey && p.values && p.values.Flow !== undefined && p.values.Flow !== null && !isNaN(Number(p.values.Flow)))
+        .map(p => {
+          let mins = null;
+          if (p.time && p.time.includes(':')) {
+            const [hh, mm] = p.time.split(':').map(n => parseInt(n, 10));
+            if (!isNaN(hh) && !isNaN(mm)) mins = hh * 60 + mm;
+          }
+          return { mins, flow: Number(p.values.Flow) };
+        });
+
+      if (!stationPts.length) return '--';
+
+      // Loại bỏ bản ghi trùng mốc phút (nếu có) để tránh cộng trùng
+      const uniquePts = [];
+      for (const pt of stationPts) {
+        if (uniquePts.length === 0 || pt.mins === null || uniquePts[uniquePts.length - 1].mins !== pt.mins) {
+          uniquePts.push(pt);
+        } else {
+          uniquePts[uniquePts.length - 1] = pt;
+        }
+      }
+
+      let totalM3 = 0;
+      for (let i = 0; i < uniquePts.length; i++) {
+        let dtHours = defaultStepHours;
+        if (i > 0 && uniquePts[i].mins !== null && uniquePts[i - 1].mins !== null) {
+          const diffMins = uniquePts[i].mins - uniquePts[i - 1].mins;
+          if (diffMins > 0 && diffMins <= 60) {
+            dtHours = diffMins / 60;
+          }
+        }
+        totalM3 += uniquePts[i].flow * dtHours;
+      }
+      return totalM3.toFixed(1);
+    }
+
     function renderDashboard() {
       if (!latestDashboard) return;
       const onToday = isViewingToday();
+      const isTSS = selectedParam === 'TSS';
+      const paramLabel = PARAM_DISPLAY_NAMES[selectedParam] || selectedParam;
+
       document.getElementById('dashDate').innerText = latestDashboard.date || '--/--/----';
-      document.getElementById('kpiExceedTitle').innerText = onToday ? 'Số lần vượt ngưỡng hôm nay' : 'Số lần vượt ngưỡng trong ngày';
-      document.getElementById('kpiCurModeText').innerText = onToday ? 'Hiện tại' : 'Cuối ngày';
-      document.getElementById('kpiExceedCount').innerText = latestDashboard.exceed_count ?? 0;
 
-      const st = (latestDashboard.stats || {})[selectedParam] || {};
-      const unitStr = st.unit || '';
-
-      document.getElementById('kpiCurLabel').innerText = selectedParam;
-      document.getElementById('kpiCurUnit').innerText  = unitStr;
-      document.getElementById('kpiAvgLabel').innerText = selectedParam;
-      document.getElementById('kpiAvgUnit').innerText  = unitStr;
-      document.getElementById('kpiMaxLabel').innerText = selectedParam;
-      document.getElementById('kpiMaxVal').innerText   = st.max !== null && st.max !== undefined ? st.max : '--';
-      document.getElementById('kpiMaxUnit').innerText  = unitStr;
-      document.getElementById('kpiLimitVal').innerText = `Ngưỡng: ${st.limit_min ?? '--'} - ${st.limit_max ?? '--'} ${unitStr}`;
+      const exceedCard = document.getElementById('kpiExceedCard');
+      const flowTotalCard = document.getElementById('kpiFlowTotalCard');
+      const exceedLogBox = document.getElementById('exceedLogBox');
 
       const refStations = dashboardStations.length ? dashboardStations : latestStations;
+
+      if (isTSS) {
+        exceedCard.classList.remove('hidden');
+        flowTotalCard.classList.add('hidden');
+        document.getElementById('kpiExceedTitle').innerText = onToday ? 'Số lần vượt ngưỡng hôm nay' : 'Số lần vượt ngưỡng trong ngày';
+        document.getElementById('kpiExceedCount').innerText = latestDashboard.exceed_count ?? 0;
+      } else {
+        exceedCard.classList.add('hidden');
+        if (exceedLogBox) exceedLogBox.classList.add('hidden');
+        flowTotalCard.classList.remove('hidden');
+        document.getElementById('kpiFlowTotalTitle').innerText = onToday
+          ? 'Tổng lưu lượng xả thải hôm nay (m³)'
+          : 'Tổng lưu lượng xả thải trong ngày (m³)';
+
+        const f12 = calcStationTotalFlowM3(refStations[0]?.key);
+        const f3  = calcStationTotalFlowM3(refStations[1]?.key);
+        const f4  = calcStationTotalFlowM3(refStations[2]?.key);
+
+        document.getElementById('kpiFlowCT12').innerText = f12;
+        document.getElementById('kpiFlowCT3').innerText  = f3;
+        document.getElementById('kpiFlowCT4').innerText  = f4;
+
+        const sum3 = [f12, f3, f4].map(v => parseFloat(v)).filter(v => !isNaN(v)).reduce((a, b) => a + b, 0);
+        document.getElementById('kpiFlowSub').innerText = sum3 > 0
+          ? `Tổng cộng 3 tháp: ${sum3.toFixed(1)} m³`
+          : 'Tính tổng lũy kế trong ngày (m³)';
+      }
+
+      document.getElementById('kpiCurModeText').innerText = onToday ? 'Hiện tại' : 'Cuối ngày';
+
+      const st = (latestDashboard.stats || {})[selectedParam] || {};
+      const unitStr = (st.unit !== undefined && st.unit !== null && st.unit !== '-')
+        ? st.unit
+        : (PARAM_DEFAULT_UNITS[selectedParam] || '');
+
+      document.getElementById('kpiCurLabel').innerText = paramLabel;
+      document.getElementById('kpiCurUnit').innerText  = unitStr;
+      document.getElementById('kpiAvgLabel').innerText = paramLabel;
+      document.getElementById('kpiAvgUnit').innerText  = unitStr;
+      document.getElementById('kpiMaxLabel').innerText = paramLabel;
+      document.getElementById('kpiMaxVal').innerText   = st.max !== null && st.max !== undefined ? st.max : '--';
+      document.getElementById('kpiMaxUnit').innerText  = unitStr;
+
+      if (isTSS) {
+        document.getElementById('kpiLimitVal').innerText = `Ngưỡng: ${st.limit_min ?? '--'} - ${st.limit_max ?? '--'} ${unitStr}`;
+      } else {
+        document.getElementById('kpiLimitVal').innerText = 'Ngưỡng: Không giới hạn';
+      }
+
       const getCurVal = (stationObj) => {
         if (!stationObj || !stationObj.metrics) return '--';
         const m = stationObj.metrics.find(item => item.param.toLowerCase() === selectedParam.toLowerCase());
@@ -572,11 +690,9 @@
       document.getElementById('kpiCurCT3').innerText  = getCurVal(refStations[1]);
       document.getElementById('kpiCurCT4').innerText  = getCurVal(refStations[2]);
 
-      if (selectedParam === 'Flow') {
-        document.getElementById('kpiCurSub').innerText = `Tổng lưu lượng ngày: ${latestDashboard.total_flow_m3 ?? 0} m³`;
-      } else {
-        document.getElementById('kpiCurSub').innerText = onToday ? `Số liệu đo mới nhất từng trạm` : `Số liệu chốt cuối ngày từng trạm`;
-      }
+      document.getElementById('kpiCurSub').innerText = onToday
+        ? 'Số liệu đo mới nhất từng trạm'
+        : 'Số liệu chốt cuối ngày từng trạm';
 
       const calcStationAvg = (targetKey) => {
         if (!targetKey) return '--';
@@ -632,7 +748,48 @@
       const dsCT12 = buildSeries(keyCT12);
       const dsCT3  = buildSeries(keyCT3);
       const dsCT4  = buildSeries(keyCT4);
-      const limitLine = timeLabels.map(() => st.limit_max ?? null);
+
+      const datasets = [
+        {
+          label: 'CT1&2',
+          data: dsCT12,
+          borderColor: '#34d399',
+          backgroundColor: '#34d399',
+          borderWidth: 2,
+          tension: 0.25,
+          spanGaps: true
+        },
+        {
+          label: 'CT3',
+          data: dsCT3,
+          borderColor: '#38bdf8',
+          backgroundColor: '#38bdf8',
+          borderWidth: 2,
+          tension: 0.25,
+          spanGaps: true
+        },
+        {
+          label: 'CT4',
+          data: dsCT4,
+          borderColor: '#fbbf24',
+          backgroundColor: '#fbbf24',
+          borderWidth: 2,
+          tension: 0.25,
+          spanGaps: true
+        }
+      ];
+
+      if (isTSS && st.limit_max !== null && st.limit_max !== undefined) {
+        datasets.push({
+          label: `Ngưỡng Max (${st.limit_max})`,
+          data: timeLabels.map(() => st.limit_max),
+          borderColor: '#f87171',
+          borderWidth: 1.5,
+          borderDash: [6, 6],
+          pointRadius: 0,
+          fill: false
+        });
+      }
 
       const ctx = document.getElementById('trendChart').getContext('2d');
       if (trendChartInstance) trendChartInstance.destroy();
@@ -641,44 +798,7 @@
         type: 'line',
         data: {
           labels: timeLabels,
-          datasets: [
-            {
-              label: 'CT1&2',
-              data: dsCT12,
-              borderColor: '#34d399',
-              backgroundColor: '#34d399',
-              borderWidth: 2,
-              tension: 0.25,
-              spanGaps: true
-            },
-            {
-              label: 'CT3',
-              data: dsCT3,
-              borderColor: '#38bdf8',
-              backgroundColor: '#38bdf8',
-              borderWidth: 2,
-              tension: 0.25,
-              spanGaps: true
-            },
-            {
-              label: 'CT4',
-              data: dsCT4,
-              borderColor: '#fbbf24',
-              backgroundColor: '#fbbf24',
-              borderWidth: 2,
-              tension: 0.25,
-              spanGaps: true
-            },
-            {
-              label: `Ngưỡng Max (${st.limit_max ?? ''})`,
-              data: limitLine,
-              borderColor: '#f87171',
-              borderWidth: 1.5,
-              borderDash: [6, 6],
-              pointRadius: 0,
-              fill: false
-            }
-          ]
+          datasets: datasets
         },
         options: {
           responsive: true,
@@ -924,32 +1044,4 @@
         lastPullTimestamp = Date.now();
       } catch (err) {
         console.error('Lỗi kéo dữ liệu tự động, sẽ thử lại sau 15s:', err);
-        document.getElementById('statusBadge').innerText = 'Mất kết nối - Đang thử lại...';
-      } finally {
-        isPullingNow = false;
-      }
-    }
-
-    async function startAutoLoop() {
-      updateDateButtonsUI();
-      try {
-        await loadConfig();
-      } catch (e) {
-        console.error('Lỗi tải config:', e);
-      }
-      await safePullAndRender(true);
-
-      setInterval(() => {
-        safePullAndRender(false);
-      }, 15 * 1000);
-
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          safePullAndRender(false);
-        }
-      });
-    }
-    startAutoLoop();
-  </script>
-</body>
-</html>
+        document.getElementById('status
