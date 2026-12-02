@@ -1351,33 +1351,22 @@
             <p class="text-[11px] text-slate-400 mt-1">Thời gian đo: ${st.record_time}</p>
             ${sig.html}
           </div>
-          <div class="space-y-2.5">
-${st.metrics.length ? st.metrics.map(m => {
-  const cleanUnit = (m.unit && m.unit.trim() !== '-') ? m.unit.trim() : '';
-  return `
-    <div class="flex justify-between items-center p-2.5 rounded-lg ${m.is_over ? 'bg-red-950/80 border border-red-500 animate-pulse' : 'bg-slate-900/80'}">
-      <div>
-        <span class="font-semibold text-sm">${m.param}</span>
-        <span class="block text-[11px] text-slate-400">Ngưỡng: ${m.min} - ${m.max}${cleanUnit ? ' ' + cleanUnit : ''}</span>
-      </div>
-      <div class="text-right">
-        <span class="text-lg font-bold ${m.is_over ? 'text-red-400' : 'text-emerald-300'}">${m.value}</span>
-        ${cleanUnit ? `<span class="text-xs text-slate-400 ml-1">${cleanUnit}</span>` : ''}
-      </div>
-    </div>
-  `;
-}).join('') : '<p class="text-xs text-amber-300">Chưa khớp tên thông số. Mở mục "Xem cấu trúc JSON gốc" bên dưới để kiểm tra tên biến.</p>'}
-              <div class="flex justify-between items-center p-2.5 rounded-lg ${m.is_over ? 'bg-red-950/80 border border-red-500 animate-pulse' : 'bg-slate-900/80'}">
-                <div>
-                  <span class="font-semibold text-sm">${m.param}</span>
-                  <span class="block text-[11px] text-slate-400">Ngưỡng: ${m.min} - ${m.max} ${m.unit}</span>
+       <div class="space-y-2.5">
+            ${st.metrics.length ? st.metrics.map(m => {
+              const cleanUnit = (m.unit && m.unit.trim() !== '-') ? m.unit.trim() : '';
+              return `
+                <div class="flex justify-between items-center p-2.5 rounded-lg ${m.is_over ? 'bg-red-950/80 border border-red-500 animate-pulse' : 'bg-slate-900/80'}">
+                  <div>
+                    <span class="font-semibold text-sm">${m.param}</span>
+                    <span class="block text-[11px] text-slate-400">Ngưỡng: ${m.min} - ${m.max}${cleanUnit ? ' ' + cleanUnit : ''}</span>
+                  </div>
+                  <div class="text-right">
+                    <span class="text-lg font-bold ${m.is_over ? 'text-red-400' : 'text-emerald-300'}">${m.value}</span>
+                    ${cleanUnit ? `<span class="text-xs text-slate-400 ml-1">${cleanUnit}</span>` : ''}
+                  </div>
                 </div>
-                <div class="text-right">
-                  <span class="text-lg font-bold ${m.is_over ? 'text-red-400' : 'text-emerald-300'}">${m.value}</span>
-                  <span class="text-xs text-slate-400 ml-1">${m.unit}</span>
-                </div>
-              </div>
-            `).join('') : '<p class="text-xs text-amber-300">Chưa khớp tên thông số. Mở mục "Xem cấu trúc JSON gốc" bên dưới để kiểm tra tên biến.</p>'}
+              `;
+            }).join('') : '<p class="text-xs text-amber-300">Chưa khớp tên thông số. Mở mục "Xem cấu trúc JSON gốc" bên dưới để kiểm tra tên biến.</p>'}
           </div>
         </div>
       `;
