@@ -991,8 +991,10 @@
         bucketMap.get(bTime)[p.station_key] = p.values || {};
       }
 
-      const sortedTimes = Array.from(bucketMap.keys()).sort();
-
+   const rawTimes = Array.from(bucketMap.keys()).sort();
+      const sortedTimes = (rawTimes.length > 1 && rawTimes[0].startsWith('23:'))
+        ? rawTimes.slice(1)
+        : rawTimes;
       const detailHeader = [
         'Ngày đo',
         'Giờ đo',
@@ -1218,13 +1220,14 @@
         const m5 = Math.floor(parseInt(mm, 10) / 5) * 5;
         return `${hh.padStart(2, '0')}:${String(m5).padStart(2, '0')}`;
       };
-
-      const points = (latestDashboard.points || []).map(p => ({
+     const points = (latestDashboard.points || []).map(p => ({
         ...p,
         bucketTime: round5Min(p.time)
       }));
-      const timeLabels = [...new Set(points.map(p => p.bucketTime))];
-
+      const rawLabels = [...new Set(points.map(p => p.bucketTime))];
+      const timeLabels = (rawLabels.length > 1 && rawLabels[0].startsWith('23:'))
+        ? rawLabels.slice(1)
+        : rawLabels;
       const keyCT12 = refStations[0]?.key || '';
       const keyCT3  = refStations[1]?.key || '';
       const keyCT4  = refStations[2]?.key || '';
