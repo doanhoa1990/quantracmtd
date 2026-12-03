@@ -224,10 +224,23 @@
         </div>
       </div>
 
-      <!-- Biểu đồ đường -->
+      <!-- Biểu đồ đường có thanh trượt ngang hiển thị đủ 288 điểm -->
       <div class="bg-slate-900/80 p-4 rounded-xl border border-slate-700/80">
-        <div class="h-72 w-full">
-          <canvas id="trendChart"></canvas>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <span class="text-[11px] text-slate-400">↔ Kéo thanh trượt ngang bên dưới để xem chi tiết từng mốc 5 phút (tối đa 288 điểm/ngày)</span>
+          <span id="pointCountBadge" class="text-[11px] font-medium text-sky-400">0 / 288 điểm đo</span>
+        </div>
+        <div class="flex w-full">
+          <!-- Trục Y cố định bên trái -->
+          <div class="w-12 shrink-0 h-72">
+            <canvas id="yAxisChart"></canvas>
+          </div>
+          <!-- Vùng biểu đồ cuộn ngang -->
+          <div id="chartScrollWrapper" class="flex-1 overflow-x-auto pb-2">
+            <div id="chartInnerBox" class="h-72" style="min-width: 100%;">
+              <canvas id="trendChart"></canvas>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -323,6 +336,7 @@
     let dashboardStations = [];
     let selectedParam = 'TSS';
     let trendChartInstance = null;
+    let yAxisChartInstance = null;
     const NTFY_TOKEN = "tk_gej47si15da23mvx3h690ro3jkn0q";
     const sentAlertsClient = new Set();
 
@@ -991,10 +1005,11 @@
         bucketMap.get(bTime)[p.station_key] = p.values || {};
       }
 
-   const rawTimes = Array.from(bucketMap.keys()).sort();
+      const rawTimes = Array.from(bucketMap.keys()).sort();
       const sortedTimes = (rawTimes.length > 1 && rawTimes[0].startsWith('23:'))
         ? rawTimes.slice(1)
         : rawTimes;
+
       const detailHeader = [
         'Ngày đo',
         'Giờ đo',
@@ -1220,7 +1235,8 @@
         const m5 = Math.floor(parseInt(mm, 10) / 5) * 5;
         return `${hh.padStart(2, '0')}:${String(m5).padStart(2, '0')}`;
       };
-     const points = (latestDashboard.points || []).map(p => ({
+
+      const points = (latestDashboard.points || []).map(p => ({
         ...p,
         bucketTime: round5Min(p.time)
       }));
@@ -1228,6 +1244,7 @@
       const timeLabels = (rawLabels.length > 1 && rawLabels[0].startsWith('23:'))
         ? rawLabels.slice(1)
         : rawLabels;
+
       const keyCT12 = refStations[0]?.key || '';
       const keyCT3  = refStations[1]?.key || '';
       const keyCT4  = refStations[2]?.key || '';
@@ -1285,6 +1302,54 @@
         });
       }
 
+      const countBadge = document.getElementById('pointCountBadge');
+      if (countBadge) countBadge.innerText = `${timeLabels.length} / 288 điểm đo`;
+
+      // Tính chiều rộng động: mỗi mốc 5 phút rộng 28px để hiển thị đủ 100% nhãn giờ không bị đè
+      const innerBox = document.getElementById('chartInnerBox');
+      const scrollWrapper = document.getElementById('chartScrollWrapper');
+      const dynamicWidth = Math.max(scrollWrapper ? scrollWrapper.clientWidth : 800, timeLabels.length * 28);
+      if (innerBox) innerBox.style.width = `${dynamicWidth}px`;
+
+      // Tính biên độ trục Y đồng bộ cho cả 2 canvas
+      const allNumericVals = [
+        ...dsCT12,
+        ...dsCT3,
+        ...dsCT4,
+        ...(isTSS && st.limit_max != null ? [Number(st.limit_max)] : [])
+      ].filter(v => v !== null && v !== undefined && !isNaN(v)).map(Number);
+
+      const rawMaxY = allNumericVals.length ? Math.max(...allNumericVals) : 100;
+      const sharedYMax = rawMaxY <= 10
+        ? Math.ceil(rawMaxY + 1)
+        : Math.ceil((rawMaxY * 1.1) / 10) * 10;
+
+      // 1. Vẽ trục Y cố định bên trái
+      const yCtx = document.getElementById('yAxisChart').getContext('2d');
+      if (yAxisChartInstance) yAxisChartInstance.destroy();
+      yAxisChartInstance = new Chart(yCtx, {
+        type: 'line',
+        data: { labels: [''], datasets: [{ data: [0] }] },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          layout: { padding: { top: 32, bottom: 26 } },
+          plugins: { legend: { display: false }, tooltip: { enabled: false } },
+          scales: {
+            x: { display: false },
+            y: {
+              min: 0,
+              max: sharedYMax,
+              ticks: { color: '#94a3b8', font: { size: 11 } },
+              grid: { drawTicks: false, color: 'transparent' },
+              border: { color: 'rgba(148,163,184,0.2)' }
+            }
+          }
+        }
+      });
+
+      // 2. Vẽ biểu đồ chính trong khung cuộn ngang
       const ctx = document.getElementById('trendChart').getContext('2d');
       if (trendChartInstance) trendChartInstance.destroy();
 
@@ -1297,16 +1362,40 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          animation: false,
           interaction: { mode: 'index', intersect: false },
           plugins: {
-            legend: { labels: { color: '#cbd5e1', font: { size: 12 } } }
+            legend: {
+              align: 'start',
+              labels: { color: '#cbd5e1', font: { size: 12 } }
+            }
           },
           scales: {
-            x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.1)' } },
-            y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.1)' } }
+            x: {
+              ticks: {
+                color: '#94a3b8',
+                font: { size: 10 },
+                autoSkip: false,
+                maxRotation: 45,
+                minRotation: 45
+              },
+              grid: { color: 'rgba(148,163,184,0.1)' }
+            },
+            y: {
+              min: 0,
+              max: sharedYMax,
+              ticks: { display: false },
+              grid: { color: 'rgba(148,163,184,0.1)' },
+              border: { display: false }
+            }
           }
         }
       });
+
+      // Nếu đang xem ngày hôm nay, tự động cuộn tới mốc thời gian mới nhất bên phải
+      if (scrollWrapper && isViewingToday()) {
+        scrollWrapper.scrollLeft = scrollWrapper.scrollWidth;
+      }
     }
 
     async function loadData() {
@@ -1354,7 +1443,7 @@
             <p class="text-[11px] text-slate-400 mt-1">Thời gian đo: ${st.record_time}</p>
             ${sig.html}
           </div>
-       <div class="space-y-2.5">
+          <div class="space-y-2.5">
             ${st.metrics.length ? st.metrics.map(m => {
               const cleanUnit = (m.unit && m.unit.trim() !== '-') ? m.unit.trim() : '';
               return `
