@@ -62,7 +62,7 @@ def get_history_filepath(date_iso: str) -> str:
     safe_date = "".join(c for c in date_iso if c.isdigit() or c == "-")
     return os.path.join(HISTORY_DIR, f"history_{safe_date}.json")
 
-def cleanup_old_history(keep_days: int = 7):
+def cleanup_old_history(keep_days: int = 365):
     cutoff = (get_vn_now() - timedelta(days=keep_days)).strftime("%Y-%m-%d")
     for fpath in glob.glob(os.path.join(HISTORY_DIR, "history_*.json")):
         fname = os.path.basename(fpath)
@@ -99,7 +99,7 @@ def save_daily_snapshot(stations_snapshot: list, dashboard_summary: dict):
     try:
         with open(fpath, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False)
-        cleanup_old_history(7)
+        cleanup_old_history(365)
     except Exception as e:
         print("Loi luu lich su ngay:", e)
 
